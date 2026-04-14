@@ -1,6 +1,7 @@
 import csv
 import os
 import smtplib
+import time
 from datetime import datetime, timezone
 from email.mime.text import MIMEText
 
@@ -16,15 +17,22 @@ def send_email(to_email: str, subject: str, body: str) -> bool:
     msg["From"] = config.GMAIL_USER
     msg["To"] = to_email
 
-    try:
-        with smtplib.SMTP("smtp.gmail.com", 587) as server:
-            server.starttls()
-            server.login(config.GMAIL_USER, config.GMAIL_APP_PASSWORD)
-            server.send_message(msg)
-        return True
-    except Exception as e:
-        print(f"[Gmail] Failed to send to {to_email}: {e}")
-        return False
+    for attempt in range(2):
+        try:
+            with smtplib.SMTP("smtp.gmail.com", 587) as server:
+                server.starttls()
+                server.login(config.GMAIL_USER, config.GMAIL_APP_PASSWORD)
+                server.send_message(msg)
+            return True
+        except Exception as e:
+            if attempt == 0:
+                print(f"[Gmail] Failed, retrying in 5s: {e}")
+                time.sleep(5)
+            else:
+                print(f"[Gmail] Failed after retry: {e}")
+                return False
+
+    return False
 
 
 def log_sent_email(
@@ -48,3 +56,19 @@ def log_sent_email(
                 subject,
             ]
         )
+
+
+def get_daily_send_count() -> int:
+    """Count emails sent today (UTC) to enforce daily limit."""
+    if not os.path.exists(LOG_FILE):
+        return 0
+
+    today = datetime.now(timezone.utc).date().isoformat()
+    count = 0
+    with open(LOG_FILE, newline="") as f:
+        reader = csv.DictReader(f)
+        for row in reader:
+            ts = row.get("timestamp", "")
+            if ts.startswith(today):
+                count += 1
+    return count

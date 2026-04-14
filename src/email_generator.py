@@ -1,3 +1,5 @@
+import time
+
 from src import config
 
 SYSTEM_PROMPT = """You are an expert cold email writer for job applications.
@@ -14,6 +16,24 @@ Rules:
 - Be concise, confident, and professional
 - No fluff or generic phrases
 - End with a clear call to action"""
+
+# Track calls for rate limiting
+_calls_this_minute: list[float] = []
+
+
+def _wait_for_rate_limit() -> None:
+    """Enforce Groq RPM limit by waiting if needed."""
+    now = time.time()
+    # Remove calls older than 60 seconds
+    while _calls_this_minute and _calls_this_minute[0] < now - 60:
+        _calls_this_minute.pop(0)
+
+    if len(_calls_this_minute) >= config.GROQ_RPM_LIMIT:
+        wait = 60 - (now - _calls_this_minute[0]) + 1
+        print(f"[EmailGen] Rate limit reached, waiting {wait:.0f}s...")
+        time.sleep(wait)
+
+    _calls_this_minute.append(time.time())
 
 
 def generate_email(job: dict, resume: str) -> dict | None:
@@ -37,6 +57,7 @@ My Resume/Background:
 
     for attempt in range(2):
         try:
+            _wait_for_rate_limit()
             response = client.chat.completions.create(
                 model="llama-3.3-70b-versatile",
                 messages=[
@@ -50,7 +71,8 @@ My Resume/Background:
             return _parse_email(text)
         except Exception as e:
             if attempt == 0:
-                print(f"[EmailGen] Groq failed, retrying: {e}")
+                print(f"[EmailGen] Groq failed, retrying in 5s: {e}")
+                time.sleep(5)
             else:
                 print(f"[EmailGen] Groq failed after retry: {e}")
                 return None
