@@ -1,0 +1,4 @@
+python-jobspy
+requests
+python-dotenv
+groq
