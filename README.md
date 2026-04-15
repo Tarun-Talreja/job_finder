@@ -22,8 +22,41 @@ Scrape Jobs (JobSpy) → Find Recruiter Emails (Hunter.io) → Generate Emails (
 ```bash
 git clone https://github.com/Tarun-Talreja/job_finder.git
 cd job_finder
+
+# Create and activate a virtual environment (recommended)
+python3 -m venv venv
+source venv/bin/activate        # macOS / Linux
+# venv\Scripts\activate          # Windows
+
+# Verify Python version (3.10+ required)
+python --version
+
+# Install dependencies
 pip install -r requirements.txt
 ```
+
+> **Troubleshooting:** If you see `TypeError: unsupported operand type(s) for |: 'type' and 'NoneType'`, your Python version is below 3.10. The `str | None` syntax requires Python 3.10+.
+>
+> **Fix:** Install Python 3.10+ and create the venv with it:
+> ```bash
+> # macOS
+> brew install python@3.12
+> python3.12 -m venv venv
+> source venv/bin/activate
+> pip install -r requirements.txt
+>
+> # Ubuntu/Debian
+> sudo apt install python3.12 python3.12-venv
+> python3.12 -m venv venv
+> source venv/bin/activate
+> pip install -r requirements.txt
+>
+> # Windows
+> # Download Python 3.12 from https://www.python.org/downloads/
+> py -3.12 -m venv venv
+> venv\Scripts\activate
+> pip install -r requirements.txt
+> ```
 
 ### 2. Get your API keys
 
