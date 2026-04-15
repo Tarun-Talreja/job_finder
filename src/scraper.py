@@ -1,5 +1,8 @@
+from __future__ import annotations
+
 import re
 import socket
+import time
 from urllib.parse import urlparse
 
 from jobspy import scrape_jobs
@@ -43,20 +46,8 @@ def domain_exists(domain: str) -> bool:
         return False
 
 
-def scrape_job_listings(
-    role: str, location: str, max_results: int = 20
-) -> list[dict]:
-    print(f"[Scraper] Searching for '{role}' in '{location}' (max {max_results})...")
-
-    results = scrape_jobs(
-        site_name=["indeed", "linkedin"],
-        search_term=role,
-        location=location,
-        results_wanted=max_results,
-        country_indeed="USA",
-    )
-
-    jobs = []
+def _process_results(results, jobs: list[dict], seen_keys: set[str]) -> None:
+    """Extract job dicts from a scrape_jobs DataFrame, dedup by company+title."""
     for _, row in results.iterrows():
         company = str(row.get("company", "")) if row.get("company") else ""
         job_url = str(row.get("job_url", "")) if row.get("job_url") else ""
@@ -69,13 +60,18 @@ def scrape_job_listings(
         if not company or not title:
             continue
 
+        # Dedup within this scrape batch
+        dedup_key = f"{company}|{title}"
+        if dedup_key in seen_keys:
+            continue
+        seen_keys.add(dedup_key)
+
         domain = extract_domain(company_url)
         if not domain:
             guessed = company_name_to_domain(company)
             if guessed and domain_exists(guessed):
                 domain = guessed
             else:
-                print(f"[Scraper] Skipping {company} — no valid domain found")
                 continue
 
         jobs.append(
@@ -88,5 +84,41 @@ def scrape_job_listings(
             }
         )
 
-    print(f"[Scraper] Found {len(jobs)} jobs")
+
+def scrape_job_listings(
+    roles: list[str],
+    locations: list[str],
+    max_results_per_query: int = 50,
+) -> list[dict]:
+    """Scrape across multiple roles and locations, dedup by company+title."""
+    jobs: list[dict] = []
+    seen_keys: set[str] = set()
+    total_queries = len(roles) * len(locations)
+    query_num = 0
+
+    for role in roles:
+        for location in locations:
+            query_num += 1
+            print(
+                f"[Scraper] ({query_num}/{total_queries}) "
+                f"'{role}' in '{location}' (max {max_results_per_query})..."
+            )
+
+            try:
+                results = scrape_jobs(
+                    site_name=["indeed", "linkedin"],
+                    search_term=role,
+                    location=location,
+                    results_wanted=max_results_per_query,
+                    country_indeed="USA",
+                )
+                _process_results(results, jobs, seen_keys)
+            except Exception as e:
+                print(f"[Scraper] Query failed: {e}")
+
+            # Avoid hammering job boards
+            if query_num < total_queries:
+                time.sleep(3)
+
+    print(f"[Scraper] Found {len(jobs)} unique jobs across {total_queries} queries")
     return jobs

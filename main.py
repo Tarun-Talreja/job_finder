@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 
 from src import config
 from src.email_generator import generate_email
-from src.gmail_sender import log_sent_email, send_email
+from src.gmail_sender import get_daily_send_count, log_sent_email, send_email
 from src.hunter import find_emails_for_jobs
 from src.scraper import scrape_job_listings
 
@@ -74,20 +74,30 @@ def _confirm_send(count: int) -> bool:
 
 def run() -> None:
     print("=" * 60)
-    print("Job Search + Cold Email Pipeline")
-    print(f"Role: {config.JOB_ROLE} | Location: {config.JOB_LOCATION}")
-    print(f"DRY_RUN: {config.DRY_RUN}")
+    print("Job Search + Cold Email Pipeline (Production)")
+    print(f"Roles: {', '.join(config.JOB_ROLES)}")
+    print(f"Locations: {', '.join(config.JOB_LOCATIONS)}")
+    print(f"DRY_RUN: {config.DRY_RUN} | Daily limit: {config.DAILY_SEND_LIMIT}")
     print("=" * 60)
 
     config.validate()
+
+    # Check daily send limit
+    already_sent = get_daily_send_count()
+    remaining = config.DAILY_SEND_LIMIT - already_sent
+    if remaining <= 0 and not config.DRY_RUN:
+        print(f"[Main] Daily send limit reached ({already_sent}/{config.DAILY_SEND_LIMIT}). Try tomorrow.")
+        return
+    if not config.DRY_RUN:
+        print(f"[Main] {already_sent} emails sent today, {remaining} remaining")
 
     resume = load_resume()
     if not resume:
         return
 
-    # Step 1: Scrape jobs
+    # Step 1: Scrape jobs across all role/location combos
     jobs = scrape_job_listings(
-        config.JOB_ROLE, config.JOB_LOCATION, config.JOB_MAX_RESULTS
+        config.JOB_ROLES, config.JOB_LOCATIONS, config.JOB_MAX_RESULTS
     )
     if not jobs:
         print("[Main] No jobs found. Try different search terms.")
@@ -116,7 +126,14 @@ def run() -> None:
 
     # Step 3 & 4: Generate and send/print emails
     sent_count = 0
+    confirmed = config.DRY_RUN  # Skip confirmation in dry run
+
     for i, job in enumerate(jobs_with_contacts):
+        # Enforce daily limit
+        if not config.DRY_RUN and sent_count >= remaining:
+            print(f"[Main] Daily send limit reached. Stopping.")
+            break
+
         contact = job["contact"]
         print(
             f"\n[Main] ({i + 1}/{len(jobs_with_contacts)}) "
@@ -137,9 +154,11 @@ def run() -> None:
             print(f"Body:\n{email['body']}")
             print(f"--- END ---\n")
         else:
-            if sent_count == 0 and not _confirm_send(len(jobs_with_contacts)):
-                print("[Main] Cancelled by user.")
-                return
+            if not confirmed:
+                if not _confirm_send(min(len(jobs_with_contacts), remaining)):
+                    print("[Main] Cancelled by user.")
+                    return
+                confirmed = True
 
             success = send_email(to_email, email["subject"], email["body"])
             if success:
@@ -155,7 +174,7 @@ def run() -> None:
         print(f"DRY RUN complete. {len(jobs_with_contacts)} emails previewed.")
         print("Set DRY_RUN=false in .env to send for real.")
     else:
-        print(f"Done. {sent_count} emails sent.")
+        print(f"Done. {sent_count} emails sent today ({already_sent + sent_count} total).")
     print(f"Email log: logs/sent_emails.csv")
     print(f"All job URLs: {JOBS_CSV}")
 
